@@ -24,6 +24,27 @@ MODEL_NAME = "stabilityai/stable-diffusion-3-medium"  # SD3 模型
 
 OUTPUT_DIR = "./game_assets"  # 输出目录
 
+# ===================== 平台检测 =====================
+IS_COLAB = False
+IS_KAGGLE = False
+
+try:
+    import google.colab
+    IS_COLAB = True
+except ImportError:
+    pass
+
+if os.path.exists("/kaggle") or os.path.exists("/root/.kaggle"):
+    IS_KAGGLE = True
+
+if IS_COLAB:
+    print("[INFO] 检测到 Google Colab 环境")
+elif IS_KAGGLE:
+    print("[INFO] 检测到 Kaggle 环境")
+else:
+    print("[INFO] 检测到本地环境")
+# ===================== ===================== =====================
+
 # 生成参数
 DEFAULT_STEPS = 30        # 推理步数 (越多越精细, 但更慢)
 DEFAULT_WIDTH = 1024      # 输出宽度
@@ -86,12 +107,32 @@ def generate_image(pipe, prompt, negative_prompt="", width=1024, height=1024, st
     return image
 
 
-def save_image(image, filename):
-    """保存图片到文件"""
+def save_image(image, filename, auto_download=False):
+    """保存图片到文件
+    
+    Args:
+        image: PIL Image 对象
+        filename: 文件名
+        auto_download: 是否在云平台自动下载
+    """
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     filepath = os.path.join(OUTPUT_DIR, filename)
     image.save(filepath)
     print(f"[保存] {filepath}")
+    
+    # 云平台自动下载
+    if auto_download and (IS_COLAB or IS_KAGGLE):
+        try:
+            if IS_COLAB:
+                from google.colab import files
+                print(f"[下载] 正在触发浏览器下载: {filename}")
+                files.download(filepath)
+            elif IS_KAGGLE:
+                # Kaggle 不支持 programmatic download，需要手动下载
+                print(f"[提示] Kaggle 用户请右键点击文件 -> Download 进行下载")
+        except Exception as e:
+            print(f"[下载] 下载失败: {e}")
+    
     return filepath
 
 
@@ -517,3 +558,70 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+# ===================== 便捷云平台下载函数 =====================
+
+def download_all():
+    """下载所有生成的文件（打包成 zip）"""
+    import shutil
+    from google.colab import files
+    
+    if not (IS_COLAB or IS_KAGGLE):
+        print("[INFO] 本地环境无需下载，文件已保存在 game_assets 目录")
+        return
+    
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    
+    # 列出所有文件
+    files_list = []
+    for root, dirs, files in os.walk(OUTPUT_DIR):
+        for f in files:
+            if f.endswith(('.png', '.jpg', '.jpeg', '.zip')):
+                files_list.append(os.path.join(root, f))
+    
+    if not files_list:
+        print("[提示] 没有找到任何生成的文件")
+        return
+    
+    print(f"[INFO] 找到 {len(files_list)} 个文件:")
+    for f in files_list:
+        print(f"  - {f}")
+    
+    # 打包
+    zip_path = "./game_assets_all.zip"
+    if os.path.exists(OUTPUT_DIR):
+        shutil.make_archive("game_assets_all", 'zip', OUTPUT_DIR)
+        print(f"[INFO] 已打包为 {zip_path}")
+    
+    # Colab 下载
+    if IS_COLAB:
+        print("[下载] 正在下载...")
+        files.download(zip_path)
+    else:
+        print("[提示] 请手动下载 zip 文件")
+
+
+def list_generated_files():
+    """列出所有已生成的文件"""
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    
+    print(f"\n📁 输出目录: {os.path.abspath(OUTPUT_DIR)}")
+    print("="*50)
+    
+    files_list = []
+    for root, dirs, files in os.walk(OUTPUT_DIR):
+        for f in files:
+            if f.endswith(('.png', '.jpg', '.jpeg')):
+                filepath = os.path.join(root, f)
+                size = os.path.getsize(filepath) / 1024  # KB
+                files_list.append((filepath, size))
+    
+    if not files_list:
+        print("[提示] 还没有生成任何文件")
+    else:
+        print(f"[INFO] 共 {len(files_list)} 个文件:\n")
+        for filepath, size in sorted(files_list):
+            print(f"  📄 {os.path.basename(filepath)} ({size:.1f} KB)")
+    
+    return files_list
